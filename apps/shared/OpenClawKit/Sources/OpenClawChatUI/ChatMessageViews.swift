@@ -730,32 +730,25 @@ extension ChatMessageBubble {
     }
 
     private func messageContent(text: String, textColor: Color) -> some View {
-        #if os(iOS)
-        // A user's attachments sit above the bubble; the bubble keeps only the text.
-        let album = self.isUser ? nil : ChatMessagePhotoAlbum(self.inlineAttachments, sentPhotos: false)
-        let attachments = self.isUser ? [] : album == nil ? self.visibleInlineAttachments : self.inlineAttachments
-            .filter {
-                !AttachmentRow.rendersImage($0, sentPhotos: false)
-            }
-        let omittedImageAttachmentCount = self.isUser || album != nil ? 0 : self.omittedImageAttachmentCount
-        #else
+        #if !os(iOS)
         let attachments = self.visibleInlineAttachments
         let omittedImageAttachmentCount = self.omittedImageAttachmentCount
         #endif
         return VStack(alignment: .leading, spacing: 10) {
-            #if os(iOS)
-            if let album { self.photoStack(album) }
-            #endif
             if self.isUser {
                 VStack(alignment: .leading, spacing: 4) {
                     self.userMessageText(text: text, textColor: textColor)
                 }
             } else {
-                ChatAssistantTextBody(
-                    text: text,
-                    markdownVariant: self.markdownVariant,
-                    includesThinking: self.displayOptions.contains(.reasoning),
-                    textColor: textColor)
+                #if os(iOS)
+                if self.message.content.contains(where: \.isInlineAttachment) {
+                    self.assistantMediaContent(text: text, color: textColor)
+                } else {
+                    self.assistantText(text, color: textColor)
+                }
+                #else
+                self.assistantText(text, color: textColor)
+                #endif
             }
 
             if !self.sourcePreviews.isEmpty {
@@ -768,6 +761,7 @@ extension ChatMessageBubble {
             }
             #endif
 
+            #if !os(iOS)
             if !attachments.isEmpty {
                 let imageGallery = ChatImageViewerItem.gallery(in: attachments)
                 ForEach(attachments.indices, id: \.self) { idx in
@@ -786,6 +780,8 @@ extension ChatMessageBubble {
                     .foregroundStyle(.secondary)
             }
 
+            #endif
+
             ForEach(self.inlineWidgets.indices, id: \.self) { idx in
                 ChatInlineWidgetView(preview: self.inlineWidgets[idx])
                     // A retained row must not lend its browser or callbacks to another chat owner.
@@ -799,9 +795,46 @@ extension ChatMessageBubble {
         .textSelection(.enabled)
         .foregroundStyle(textColor)
         #if os(iOS)
-        .modifier(ChatClockAnchor(clock: self.clock, isMediaOnly: text.isEmpty && !attachments.isEmpty))
+        .modifier(ChatClockAnchor(clock: self.clock, isMediaOnly: text.isEmpty && !self.inlineAttachments.isEmpty))
         #endif
     }
+
+    private func assistantText(_ text: String, color: Color) -> some View {
+        ChatAssistantTextBody(
+            text: text,
+            markdownVariant: self.markdownVariant,
+            includesThinking: self.displayOptions.contains(.reasoning),
+            textColor: color)
+    }
+
+    #if os(iOS)
+    private func assistantMediaContent(text: String, color: Color) -> some View {
+        let parts = ChatAssistantMediaContent.ordered(
+            in: self.message, text: text, includeThinking: self.displayOptions.contains(.reasoning))
+        let gallery = ChatImageViewerItem.gallery(in: self.message.content)
+        return ForEach(parts.indices, id: \.self) { index in
+            switch parts[index] {
+            case let .text(prose):
+                self.assistantText(prose, color: color)
+            case let .attachments(range):
+                if let album = ChatMessagePhotoAlbum(Array(self.message.content[range]), sentPhotos: false),
+                   album.pages.count == range.count
+                {
+                    self.photoStack(album)
+                } else {
+                    ForEach(range, id: \.self) { index in
+                        AttachmentRow(
+                            att: self.message.content[index],
+                            imageGallery: gallery,
+                            isUser: false,
+                            textColor: color,
+                            playbackAllowed: self.mediaPlaybackAllowed)
+                    }
+                }
+            }
+        }
+    }
+    #endif
 
     @ViewBuilder
     private func userMessageText(text: String, textColor: Color) -> some View {
@@ -1560,46 +1593,39 @@ struct ChatStreamingAssistantTextBody: View {
     }
 
     var body: some View {
-        // One identity whether or not a reveal is pending: swapping a plain render for a
-        // TimelineView rebuilt the subtree, so every streaming list item restarted its reveal.
-        let idle = self.reduceMotion || self.pendingUntil == nil
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: idle)) { timeline in
-            self.render(now: idle ? nil : timeline.date.timeIntervalSinceReferenceDate)
-        }
-        .onChange(of: self.inputSnapshot.sourceText) { _, _ in
-            self.updateSnapshot()
-        }
-        .onChange(of: self.inputSnapshot.includesThinking) { _, _ in
-            self.updateSnapshot()
-        }
-        .onChange(of: self.reduceMotion) { _, reduceMotion in
-            self.pendingUntil = reduceMotion ? nil : self.futureDeadline()
-        }
-        .onAppear {
-            if self.snapshot.sourceText != self.inputSnapshot.sourceText ||
-                self.snapshot.includesThinking != self.inputSnapshot.includesThinking
-            {
+        self.render()
+            .onChange(of: self.inputSnapshot.sourceText) { _, _ in
                 self.updateSnapshot()
             }
-        }
-        .task(id: self.pendingUntil) {
-            guard let pendingUntil = self.pendingUntil else { return }
-            let delay = max(0, pendingUntil - Date.timeIntervalSinceReferenceDate)
-            if delay > 0 {
-                try? await Task.sleep(for: .seconds(delay))
+            .onChange(of: self.inputSnapshot.includesThinking) { _, _ in
+                self.updateSnapshot()
             }
-            guard !Task.isCancelled, self.pendingUntil == pendingUntil else { return }
-            self.pendingUntil = nil
-        }
+            .onChange(of: self.reduceMotion) { _, reduceMotion in
+                self.pendingUntil = reduceMotion ? nil : self.futureDeadline()
+            }
+            .onAppear {
+                if self.snapshot.sourceText != self.inputSnapshot.sourceText ||
+                    self.snapshot.includesThinking != self.inputSnapshot.includesThinking
+                {
+                    self.updateSnapshot()
+                }
+            }
+            .task(id: self.pendingUntil) {
+                guard let pendingUntil = self.pendingUntil else { return }
+                let delay = max(0, pendingUntil - Date.timeIntervalSinceReferenceDate)
+                if delay > 0 {
+                    try? await Task.sleep(for: .seconds(delay))
+                }
+                guard !Task.isCancelled, self.pendingUntil == pendingUntil else { return }
+                self.pendingUntil = nil
+            }
     }
 
-    private func render(now: TimeInterval?) -> some View {
+    private func render() -> some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(self.snapshot.segments.enumerated()), id: \.offset) { entry in
                 let segment = entry.element
-                let reveal = self.reveal(
-                    segmentIndex: entry.offset,
-                    now: now)
+                let reveal = self.reveal(segmentIndex: entry.offset)
                 ChatMarkdownRenderer(
                     snapshot: segment.markdown,
                     context: .assistant,
@@ -1612,15 +1638,14 @@ struct ChatStreamingAssistantTextBody: View {
         }
     }
 
-    private func reveal(segmentIndex: Int, now: TimeInterval?) -> ChatMarkdownProseReveal? {
-        guard let now,
+    private func reveal(segmentIndex: Int) -> ChatMarkdownProseReveal? {
+        guard !self.reduceMotion, self.pendingUntil != nil,
               let location = self.revealLocation,
               location.segmentIndex == segmentIndex
         else { return nil }
         return ChatMarkdownProseReveal(
             blockIndex: location.blockIndex,
-            state: self.revealState,
-            now: now)
+            state: self.revealState)
     }
 
     private func updateSnapshot() {
