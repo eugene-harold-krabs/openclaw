@@ -12,6 +12,7 @@ import { t } from "../../../i18n/index.ts";
 import { formatUiError } from "../../../lib/format-error.ts";
 import type { GatewaySpeechPlayback } from "../../../lib/speech-playback.ts";
 import type { TalkChimes, TalkChimePreferences } from "./chimes.ts";
+import { recordTalkClose } from "./close-diagnostics.ts";
 import { RealtimeTalkInputOwner } from "./input.ts";
 import type {
   RealtimeTalkCallbacks,
@@ -471,6 +472,7 @@ export class RealtimeTalkSession {
     // A stopped or superseded create still owns the allocation returned to it.
     // Close at the provider boundary without installing a stale transport.
     if (transport === "gateway-relay") {
+      recordTalkClose("startup-superseded");
       void this.client
         .request(
           "talk.session.close",

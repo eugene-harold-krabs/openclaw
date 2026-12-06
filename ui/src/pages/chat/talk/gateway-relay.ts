@@ -16,6 +16,7 @@ import {
   RealtimeTalkPcmInputPump,
   RealtimeTalkPcmOutputQueue,
 } from "./audio.ts";
+import { recordTalkClose, type TalkCloseReason } from "./close-diagnostics.ts";
 import type { DelayedToolResult, GatewayRelayEvent } from "./gateway-relay-types.ts";
 import {
   REALTIME_VOICE_AGENT_CONSULT_TOOL_NAME,
@@ -121,7 +122,7 @@ export class GatewayRelayRealtimeTalkTransport implements RealtimeTalkTransport 
             provider.aliases?.includes(this.session.provider),
         )?.supportsBargeIn !== false
       : false;
-    const media = this.input.adopt((detail) => this.fail(detail));
+    const media = this.input.adopt((detail) => this.fail(detail, "microphone-ended"));
     const startupError = this.currentStartupError();
     if (startupError) {
       this.input.stop();
@@ -161,10 +162,18 @@ export class GatewayRelayRealtimeTalkTransport implements RealtimeTalkTransport 
     }
   }
 
-  stop({ disposition = "detach" }: RealtimeVoiceCloseOptions = {}): Promise<void> {
+  stop(options: RealtimeVoiceCloseOptions = {}): Promise<void> {
+    return this.closeRelay(options, "stop-or-retire-requested");
+  }
+
+  private closeRelay(
+    { disposition = "detach" }: RealtimeVoiceCloseOptions,
+    reason: TalkCloseReason,
+  ): Promise<void> {
     const wasClosed = this.closed;
     this.stopLocal();
     if (!wasClosed) {
+      recordTalkClose(reason);
       const hello = this.ctx.client.hello;
       this.closeCompletion = this.ctx.client
         .request(
@@ -257,7 +266,7 @@ export class GatewayRelayRealtimeTalkTransport implements RealtimeTalkTransport 
           this.resetAudioAppendTimer();
           this.audioInputBudget.settle(frameMs);
         })
-        .catch((error: unknown) => this.fail(error));
+        .catch((error: unknown) => this.fail(error, "gateway-audio-error"));
     });
   }
 
@@ -266,7 +275,8 @@ export class GatewayRelayRealtimeTalkTransport implements RealtimeTalkTransport 
     this.audioAppendTimer =
       !this.closed && this.pendingAudioAppends > 0
         ? window.setTimeout(
-            () => this.fail(t("chat.composer.realtimeTalkRelayUnresponsive")),
+            () =>
+              this.fail(t("chat.composer.realtimeTalkRelayUnresponsive"), "gateway-audio-timeout"),
             AUDIO_APPEND_LIVENESS_TIMEOUT_MS,
           )
         : undefined;
@@ -280,12 +290,12 @@ export class GatewayRelayRealtimeTalkTransport implements RealtimeTalkTransport 
     this.audioInputBudget.reset();
   }
 
-  private fail(error: unknown): void {
+  private fail(error: unknown, reason: TalkCloseReason = "relay-error"): void {
     if (this.closed) {
       return;
     }
     // Status callbacks can synchronously stop Talk; commit detachment first.
-    void this.stop({ disposition: "detach" });
+    void this.closeRelay({ disposition: "detach" }, reason);
     this.ctx.callbacks.onStatus?.("error", formatUiError(error));
   }
 
