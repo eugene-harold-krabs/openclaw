@@ -74,7 +74,9 @@ import { registerModelControlsEnglish } from "../../ui/src/i18n/locales/en-model
 import { registerModelFavoritesEnglish } from "../../ui/src/i18n/locales/en-model-favorites.ts";
 import { registerModelProviderAuthEnglish } from "../../ui/src/i18n/locales/en-model-provider-auth.ts";
 import { registerModelSetupEnglish } from "../../ui/src/i18n/locales/en-model-setup.ts";
+import { registerNativeGatewayEnglish } from "../../ui/src/i18n/locales/en-native-gateway.ts";
 import { registerNativeLinkMenuEnglish } from "../../ui/src/i18n/locales/en-native-link-menu.ts";
+import { registerNativeRuntimeRecoveryEnglish } from "../../ui/src/i18n/locales/en-native-runtime-recovery.ts";
 import { registerNewSessionSetupEnglish } from "../../ui/src/i18n/locales/en-new-session-setup.ts";
 import { registerOpenClawIdDialogsEnglish } from "../../ui/src/i18n/locales/en-openclaw-id-dialogs.ts";
 import { registerOpenClawIdEnglish } from "../../ui/src/i18n/locales/en-openclaw-id.ts";
@@ -142,6 +144,7 @@ const sourceFiles = [
   "en-native-link-menu.ts",
   "en-worker-capacity.ts",
   "en.ts",
+  "en-native-gateway.ts",
   "en-local-errors.ts",
   "en-permission-errors.ts",
   "en-route-subtitles.ts",
@@ -215,6 +218,7 @@ const sourceFiles = [
   "en-model-account-list.ts",
   "en-model-accounts.ts",
   "en-model-controls.ts",
+  "en-native-runtime-recovery.ts",
   "en-permission-picker.ts",
   "en-model-favorites.ts",
   "en-model-provider-auth.ts",
@@ -252,6 +256,7 @@ const sourceFiles = [
   "en-systems.ts",
   "en-update-actions.ts",
   "en-update-history.ts",
+  "en-update-toast.ts",
   "en-tool-diagnostics.ts",
   "en-transcripts.ts",
   "en-usage.ts",
@@ -505,16 +510,23 @@ export function loadControlUiSourceCatalog(): TranslationMap {
       subagentsPanel[name] = panelCopy[name];
     }
   }
-  const continueInTerminal: TranslationMap = {};
-  for (const [key, value] of Object.entries(
-    registerChatSessionEnglish.catalog.chat.sessionHeader.continueInTerminal,
-  )) {
-    continueInTerminal[key] = value;
-    if (key === "action") {
-      Object.assign(
-        continueInTerminal,
-        registerChatSessionOptionalEnglish.catalog.chat.sessionHeader.continueInTerminal,
-      );
+  const sessionHeader: TranslationMap = {};
+  const hotHeader = registerChatSessionEnglish.catalog.chat.sessionHeader;
+  const coldHeader = registerChatSessionOptionalEnglish.catalog.chat.sessionHeader;
+  for (const [key, value] of Object.entries(hotHeader)) {
+    sessionHeader[key] = value;
+    // Rejoin labels from the lazy header menu and versions panel in translation-memory order.
+    if (key === "continueInTerminal") {
+      sessionHeader[key] = { ...hotHeader.continueInTerminal, ...coldHeader.continueInTerminal };
+    } else if (key === "branches") {
+      sessionHeader.versionsHelp = coldHeader.versionsHelp;
+      sessionHeader.versionsEmptyTitle = coldHeader.versionsEmptyTitle;
+      sessionHeader.versionsEmptyDescription = coldHeader.versionsEmptyDescription;
+    } else if (key === "branchSwitchUnavailable") {
+      sessionHeader.untitledBranch = coldHeader.untitledBranch;
+      sessionHeader.oneMessage = coldHeader.oneMessage;
+      sessionHeader.messages = coldHeader.messages;
+      sessionHeader.activeBranch = coldHeader.activeBranch;
     }
   }
   const toolCards: TranslationMap = {};
@@ -683,9 +695,8 @@ export function loadControlUiSourceCatalog(): TranslationMap {
           ...registerChatSystemNoticeEnglish.catalog.chat.pendingInputs,
         },
         sessionHeader: {
-          ...registerChatSessionEnglish.catalog.chat.sessionHeader,
+          ...sessionHeader,
           moveToProject: registerChatMoveToProjectEnglish.catalog.chat.sessionHeader.moveToProject,
-          continueInTerminal,
         },
         sessionSuggestions: {
           ...registerSessionNavigationEnglish.catalog.chat.sessionSuggestions,
@@ -735,6 +746,7 @@ export function loadControlUiSourceCatalog(): TranslationMap {
     registerAppsEnglish.catalog,
     registerLogbookEnglish.catalog,
     registerPermissionErrorsEnglish.catalog,
+    registerNativeGatewayEnglish.catalog,
     registerLocalErrorsEnglish.catalog,
     registerLogsEnglish.catalog,
     registerApprovalsEnglish.catalog,
@@ -784,6 +796,10 @@ export function loadControlUiSourceCatalog(): TranslationMap {
     {
       chat: {
         ...registerModelControlsEnglish.catalog.chat,
+        nativeRuntimeRecovery: mergeControlUiTranslationMaps(
+          registerModelControlsEnglish.catalog.chat.nativeRuntimeRecovery,
+          registerNativeRuntimeRecoveryEnglish.catalog.chat.nativeRuntimeRecovery,
+        ),
         permissionControls: {
           label: registerModelControlsEnglish.catalog.chat.permissionControls.label,
           help: registerModelControlsEnglish.catalog.chat.permissionControls.help,
