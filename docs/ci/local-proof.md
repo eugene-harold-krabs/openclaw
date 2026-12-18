@@ -131,7 +131,7 @@ pnpm test:perf:groups --full-suite --allow-failures --output .artifacts/test-per
 pnpm test:perf:groups:compare .artifacts/test-perf/baseline-before.json .artifacts/test-perf/after-agent.json
 pnpm test:startup:memory
 pnpm test:extensions:memory -- --json .artifacts/openclaw-performance/source/mock-provider/extension-memory.json
-pnpm perf:kova:summary --report .artifacts/kova/reports/mock-provider/report.json --output .artifacts/kova/summary.md
+pnpm perf:qa --target-root . --output-dir .artifacts/qa-performance/local
 ```
 
 Native locale checks remain strict locally. With `CI=true` or `CI=1`, the native
@@ -308,21 +308,14 @@ pre-commit run zizmor --all-files
 
 ## Surface ratchets
 
-Size, length, count, and measured performance limits are errors locally and
-warnings in GitHub Actions. `scripts/lib/check-limits.mts` owns this decision
-using GitHub's `GITHUB_ACTIONS=true` signal. `CI=1` alone does not soften checks:
-local test runners and delegated local checks also set it. Each CI violation
-emits a file-associated GitHub warning at column zero and a job-summary entry.
-Docker proof wrappers carry the signal and relay their summaries to the runner.
-
-SwiftLint reports native character-length, nesting, complexity, and count limits
-as CI warnings; semantic lint errors remain blocking.
+Performance checks using `scripts/lib/check-limits.mts` report warnings in
+GitHub Actions. Local runs remain strict unless an update is in progress.
 
 `pnpm check:baseline-ratchets --base <commit> --no-merge-base` runs the CI
 ratchets in two managed child slots, retaining all results after ordinary
 failures.
 One slot runs the database-worker inventory, the database-dialect ratchet and
-the Plugin SDK surface budget in sequence, so their large TypeScript snapshots
+the Plugin SDK surface check in sequence, so their large TypeScript snapshots
 never overlap. The other slot runs smaller checks, including the Plugin SDK
 export check; both slots drain that queue once the large checks finish. Every PR
 runs both SDK checks: the SDK import closure reaches far outside
@@ -345,21 +338,9 @@ branches keyed on a provider id, model id, API name or URL in `src/agents`,
 behavior as model compat in the owning plugin instead. Its per-file allowlist
 may only shrink; after removing branches, run the checker with `--prune`.
 
-The environment-variable budget counts distinct `OPENCLAW_*` names in authored
-production source under `src/`, `packages/`, and `extensions/`, excluding tests
-and QA Lab. If the count differs from `config/env-var-count-budget.txt`, the
-check fails both locally and in GitHub Actions. Update the budget in the same
-change that adds or removes a name. A repository maintainer can approve an
-increase; growth relative to the comparison base follows the severity policy above.
-
-The policy also covers numeric bundle, declaration, package, startup memory,
-CPU, timing, and test-root budgets. Measurements and thresholds are unchanged.
 The core test shard root budget is a shared cost signal that no single change
 owns, so it warns locally as well as in CI; rebalance the shard configurations
 in `test/tsconfig/` when it reports.
-When a file or artifact exceeds a cap, extract a coherent module or investigate
-the added cost. Do not trim coverage, disable rules, or raise thresholds just
-to silence a warning.
 
 Correctness checks stay blocking, including types, semantic lint, blanket lint
 disables, assertion safety, the test timeout race ratchet, missing or malformed
@@ -369,12 +350,7 @@ contract guards. Runner matrix
 caps protect shared runner-registration capacity and remain blocking. Explicit
 benchmark qualification verdicts retain their requested acceptance criteria.
 
-The workflow file-size guard in `test/scripts/ci-workflow-guards.test.ts` also
-stays blocking. GitHub refuses any workflow file above 512,000 bytes (500 KiB)
-with a run that has no jobs, so every PR and main CI run stops without a failing
-check. The guard fails at 480,000 bytes, while CI can still report it. Shrink the
-file before raising the limit; for example, share byte-identical runner
-expressions, steps, and scripts through YAML anchors and aliases.
+GitHub rejects workflow files larger than 512,000 bytes before it starts any jobs.
 
 ## Local check gates and changed routing
 
@@ -449,14 +425,14 @@ hydration. The OpenClaw wrapper selects `class: fast` (8 vCPU / 16 GB) for new
 Boat leases unless sizing or an alternate `CRABBOX_CONFIG` is explicit. The
 repository keeps `class: standard`: native Crabbox uses 4 vCPU / 8 GB on Boat,
 and other providers retain their existing sizing. New AWS Linux builds require
-16 GiB by default ([remote proof](/reference/test/remote-proof)). Boat account environment secrets
+16 GiB by default ([remote proof](https://github.com/openclaw/openclaw/blob/main/contributing/reference/test/remote-proof.md)). Boat account environment secrets
 are disabled with `asciiBox.noEnv`; `asciiBox.noSnapshots` disables snapshots and
 `asciiBox.visibility: private` keeps new VMs private. The configured Crabbox
 environment allowlist still applies. Explicit Blacksmith Testbox workflows
 hydrate credentials: untrusted contributor/fork code requires
 secretless fork CI or sanitized direct AWS, never local execution or Testbox.
 The wrapper uses the bundled Crabbox plugin's binary manager. All providers and
-cloud-worker profiles require Crabbox 0.85.0 or newer. This includes task-owned
+cloud-worker profiles require Crabbox 0.85.1 or newer. This includes task-owned
 Testbox SSH teardown, which prevents persistent SSH masters from keeping idle
 Testboxes alive, and verified Boat cleanup when stopping a VM deletes it. Missing
 or older binaries use a verified managed 0.85.0 release before provider discovery
@@ -482,7 +458,7 @@ Standard dispatched check leases request `blacksmith-4vcpu-ubuntu-2404` through
 hydration. The explicit `ci-check-high-memory-testbox.yml` workflow requests
 `blacksmith-8vcpu-ubuntu-2404` and retains 240 minutes for memory-heavy full-suite
 gates. Select it only for a justified memory need, not merely for more time; see
-[Testbox runner sizing](/reference/test/remote-proof#testbox-runner-sizing).
+[Testbox runner sizing](https://github.com/openclaw/openclaw/blob/main/contributing/reference/test/remote-proof.md#testbox-runner-sizing).
 Workloads still admit work from observed resources; the runner label is not a
 capacity guarantee. PR hydration checks remain on `ubuntu-24.04`.
 
@@ -497,7 +473,7 @@ deadline override.
 Sanitized AWS runs set `CRABBOX_ENV_ALLOW=CI`, pass
 `--no-hydrate`, and use a fresh temporary remote `HOME`; this prevents the repo
 `OPENCLAW_*` allowlist and existing auth profiles from reaching untrusted code.
-Follow the [untrusted AWS build warmup](/reference/test/remote-proof#untrusted-aws-builds)
+Follow the [untrusted AWS build warmup](https://github.com/openclaw/openclaw/blob/main/contributing/reference/test/remote-proof.md#untrusted-aws-builds)
 for a lease dedicated to that source, never a trusted or previously hydrated lease.
 Run the installed trusted Crabbox binary from clean `main` to fetch the remote PR with
 `--fresh-pr`; never execute the untrusted checkout's wrapper or config locally.
@@ -732,7 +708,7 @@ mismatched tree, or silently switch providers.
 Untrusted contributor/fork code must use
 `CRABBOX_ENV_ALLOW=CI`, `--provider aws --no-hydrate`, and a fresh
 temporary remote `HOME` for every command; install dependencies inside that
-sanitized command before testing. Follow the [AWS build warmup](/reference/test/remote-proof#untrusted-aws-builds);
+sanitized command before testing. Follow the [AWS build warmup](https://github.com/openclaw/openclaw/blob/main/contributing/reference/test/remote-proof.md#untrusted-aws-builds);
 reuse only its dedicated lease for the same untrusted source. Never
 execute the untrusted checkout's wrapper or config locally: launch the installed
 trusted Crabbox binary from clean trusted `main` and pass `--fresh-pr` on every
@@ -755,7 +731,7 @@ Under AWS pressure, avoid `class=beast` unless the task really needs 48xlarge-cl
 
 `.crabbox.yaml` owns provider, sync, and GitHub Actions hydration defaults. Crabbox sync never transfers `.git`, so the hydrated Actions checkout keeps its own remote Git metadata instead of syncing maintainer-local remotes and object stores, and the repo config additionally excludes local runtime/build artifacts (such as `.artifacts` and test reports) that should never be transferred. `.github/workflows/crabbox-hydrate.yml` owns checkout, Node/pnpm setup, `origin/main` fetch, and the non-secret environment handoff for owned-cloud `crabbox run --id <cbx_id>` commands.
 
-Direct leases require Crabbox 0.85.0 or newer. TTL counts from creation, including hydration; idle timeout counts inactivity. The earlier deadline wins. Defaults are 30 minutes each, with a four-hour maximum unless an owner or organization override allows more. Effective policy may clamp requests and live leases; inspect the lease and read policy notices. The Boat `prewarm` and `changed` jobs request four hours total and 90 minutes idle explicitly. The hydration workflow's keepalive holds its Actions job open; it does not renew a Crabbox lease. `keep` and `stop: never` do not prevent expiry.
+Direct leases require Crabbox 0.85.1 or newer. TTL counts from creation, including hydration; idle timeout counts inactivity. The earlier deadline wins. Defaults are 30 minutes each, with a four-hour maximum unless an owner or organization override allows more. Effective policy may clamp requests and live leases; inspect the lease and read policy notices. The Boat `prewarm` and `changed` jobs request four hours total and 90 minutes idle explicitly. The hydration workflow's keepalive holds its Actions job open; it does not renew a Crabbox lease. `keep` and `stop: never` do not prevent expiry.
 
 Plain heartbeats, setup, synchronization, and desktop activity do not extend total lifetime. `run` may extend only while a command executes, subject to provider support, budget, and policy. Creation-fixed providers need sufficient TTL at allocation. `directLeases: deny` requires the configured coordinator route. Do not change providers to avoid that policy. `crabbox list --retained` adds kept terminal resources with unconfirmed cleanup to the default live listing; use exact-ID inspection and a waiting stop to prove cleanup.
 

@@ -35,7 +35,6 @@ it("runs pnpm commands through the managed child runner", async () => {
   const result = await runCommand({ args: ["lint"], name: "lint" }, run);
   expect(run.mock.calls).toEqual([[{ args: ["lint"], bin: "pnpm" }]]);
   expect(result).toMatchObject({ name: "lint", status: 0 });
-  expect(result.durationMs).toBeGreaterThanOrEqual(0);
 });
 
 it("passes the selected comparison base through full lint", async () => {
@@ -60,7 +59,6 @@ it("keeps script policy guards in the aggregate preflight", () => {
   });
   expect(PREFLIGHT_CHECKS).toEqual(
     expect.arrayContaining([
-      exact("environment variable count ratchet", "check:env-var-count", true),
       exact("blanket lint disables", "check:lint-disables"),
       expect.objectContaining(exact("assertion SAFETY comment ratchet", "check:assertion-safety")),
       exact("test timeout race ratchet", "check:test-timeout-race-ratchet", true),

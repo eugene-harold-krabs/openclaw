@@ -150,7 +150,7 @@ suite.define(() => {
         await gateway.setMethodResponse("update.runs.get", { run: failed });
         await gateway.setMethodResponse("update.status", { lastRun: failed });
         await gateway.closeLatest();
-        await toast.getByText("OpenClaw update failed").waitFor();
+        await toast.getByText("OpenClaw couldn’t finish the update.").waitFor();
         await page.screenshot({
           path: path.join(suite.artifactDir, "update-toast-failed.png"),
           animations: "disabled",
@@ -217,7 +217,7 @@ suite.define(() => {
         });
         await gateway.waitForRequest("update.runs.get", { after });
         await gateway.resolveDeferred("update.runs.get", { run: failed });
-        const error = toast.getByText("OpenClaw update failed");
+        const error = toast.getByText("OpenClaw couldn’t finish the update.");
         await error.waitFor();
         await page.clock.fastForward(4_000);
         await toast.hover();
@@ -404,7 +404,6 @@ suite.define(() => {
         await release.waitFor({ state: "detached" });
         await historical.click();
         await page.waitForURL("**/settings/updates");
-        // The historical failure is context, not the current state: it offers no retry.
         const report = page.locator(".updates-timeline > .updates-event").first();
         await expect.poll(() => report.textContent()).toMatch(/Last update run failed/u);
         expect(await page.getByRole("button", { name: "Retry update", exact: true }).count()).toBe(
@@ -550,7 +549,6 @@ suite.define(() => {
         await page.goto(`${suite.server.baseUrl}settings/updates`);
         await gateway.waitForRequest("update.status");
         await gateway.waitForRequest("update.runs.list");
-        // A standalone repair reads as a repair, not as an update to the version it repaired.
         const surface = page.locator(`.updates-timeline [data-run-id="${run.runId}"]`);
         await expect
           .poll(() => surface.locator(".updates-event__title").textContent())
@@ -710,7 +708,6 @@ suite.define(() => {
           .getByRole("button", { name: "Close", exact: true })
           .click();
         await dialog.waitFor({ state: "detached" });
-        // Back on the page, the finished run is the newest update in the timeline.
         await page
           .locator(".updates-timeline [data-run-id] .updates-event__title", {
             hasText: "Updated to 2.0.0",

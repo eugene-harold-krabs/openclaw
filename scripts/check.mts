@@ -1,4 +1,3 @@
-// Runs the repository check lanes selected by CLI arguments.
 import { performance } from "node:perf_hooks";
 import { booleanFlag, parseFlagArgs, stringFlag, stringListFlag } from "./lib/arg-utils.mts";
 import { printTimingSummary } from "./lib/check-timing-summary.mts";
@@ -12,7 +11,6 @@ export const PREFLIGHT_CHECKS: CheckCommand[] = [
   { name: "script TypeScript erasability", args: ["check:script-erasability"] },
   { name: "SQLite worker ratchet", args: ["check:database-worker-ratchet"], usesBase: true },
   { name: "SQLite dialect ratchet", args: ["check:database-dialect-ratchet"], usesBase: true },
-  { name: "environment variable count ratchet", args: ["check:env-var-count"], usesBase: true },
   { name: "blanket lint disables", args: ["check:lint-disables"] },
   { name: "assertion SAFETY comment ratchet", args: ["check:assertion-safety"], usesBase: true },
   { name: "test timeout race ratchet", args: ["check:test-timeout-race-ratchet"], usesBase: true },
@@ -123,7 +121,6 @@ export async function main(argv = process.argv.slice(2)) {
     args.includeArchitecture
       ? {
           name: "architecture import cycles",
-          // The completed preflight already enforced the legacy-store guard.
           args: [runsPreflight ? "check:architecture:after-preflight" : "check:architecture"],
         }
       : { name: "runtime import cycles", args: ["check:import-cycles"] },

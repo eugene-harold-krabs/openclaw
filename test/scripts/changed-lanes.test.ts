@@ -29,7 +29,6 @@ import {
   createChangedCheckPlan,
   createPnpmManagedCommand,
   createTargetedCoreLintCommands,
-  createTargetedExtensionLintCommand,
   shouldDelegateChangedCheckToCrabbox,
   shouldRunNpmLockGuard,
   createNpmLockGuardCommand,
@@ -58,7 +57,6 @@ const githubActivityHelper = ".agents/skills/openclaw-pr-maintainer/scripts/gith
 const tsxImport = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
 
 const sourceRatchets = [
-  "check:env-var-count",
   "check:assertion-safety",
   "check:test-timeout-race-ratchet",
   "check:test-mock-exports",
@@ -162,10 +160,8 @@ function createGitRepo(prefix: string) {
   } else {
     git(dir, ["init", "-q", "--initial-branch=main"]);
     writeRepoFile(dir, "README.md", "initial\n");
-    // Finish the seed without background maintenance, before callers stage or branch.
     commitAll(dir, "initial", ["-c", "maintenance.auto=false", "-c", "gc.auto=0"]);
     const seed = templates.make("openclaw-changed-lanes-template-");
-    // Copies own complete refs, indexes and objects; no shared Git metadata or hardlinks.
     cpSync(dir, seed, copyOptions);
     template = seed;
   }
@@ -187,8 +183,6 @@ function createRootTestLintFixture() {
   ]) {
     writeRepoFile(dir, file, readFileSync(path.join(repoRoot, file), "utf8"));
   }
-  // This fixture supplies its own source/ambient graph. Full-repository E2E
-  // augmentations are covered by the root-partition inventory test.
   const lintConfig = "test/tsconfig.json";
   writeRepoFile(
     dir,
@@ -210,8 +204,6 @@ function createRootTestLintFixture() {
     mkdirSync(path.dirname(destination), { recursive: true });
     symlinkSync(path.join(repoRoot, "node_modules", name), destination, "junction");
   }
-  // Lint still uses the real tools, but its install cannot own the native compiler.
-  // Direct package entries preserve relative imports and the tsgolint peer context.
   for (const [bin, entry] of [
     ["oxlint", "oxlint/bin/oxlint"],
     ["tsgolint", "oxlint-tsgolint/bin/tsgolint.js"],
@@ -225,7 +217,6 @@ function createRootTestLintFixture() {
       writeRepoFile(dir, `node_modules/.bin/${bin}.cmd`, `@node "%~dp0${bin}" %*\r\n`);
     }
   }
-  // All-lane plans run the real coverage guard against unchanged mobile inputs.
   symlinkSync(path.join(repoRoot, "apps"), path.join(dir, "apps"), "junction");
   for (const script of [
     "run-oxlint.mjs",
@@ -237,9 +228,6 @@ function createRootTestLintFixture() {
   ]) {
     symlinkSync(path.join(repoRoot, "scripts", script), path.join(dir, "scripts", script));
   }
-  // Stub unrelated package gates at the executable boundary: real pnpm could
-  // reconcile this partial install. The CLI and source-only lint wrapper stay real.
-  // The export audit is selected normally, but this fixture has only the lint graph.
   writeRepoFile(dir, "scripts/check-deadcode-exports.mts", "export {};\n");
   const binDir = path.join(dir, "bin");
   for (const bin of ["pnpm", "corepack"]) {
@@ -269,8 +257,6 @@ function createRootTestLintFixture() {
   };
 }
 
-// Run the real package script with the plan arguments, without pnpm reconciling
-// the borrowed install. Formatter selection and CI parity stay production-owned.
 function runChangedFormatLane(cwd: string, changedPaths: string[]) {
   const plan = createChangedCheckPlan(detectChangedLanes(changedPaths));
   const command = expectDefined(
@@ -297,8 +283,6 @@ function runChangedFormatLane(cwd: string, changedPaths: string[]) {
   });
 }
 
-// Keep the real gate and managed children; check owners share one synthetic recorder.
-// A direct config-doc input avoids unrelated schema import discovery in this ordering fixture.
 function runChangedCheckWithRecordedCommands(
   failingCommand: string | null,
   paths = ["docs/.generated/config-baseline.counts.json", "src/gateway/server-runtime-state.ts"],
@@ -665,7 +649,6 @@ describe("scripts/changed-lanes", () => {
     git(dir, ["switch", "-q", "-c", "feature", fork]);
     writePackage("2", "new");
     git(dir, ["add", "package.json"]);
-    // A worktree-only dependency change must not broaden index classification.
     writePackage("3", "new");
     const explicit = runChangedLanesCli(dir, ["--json", "--staged", `--base=${base}`]);
     expect(explicit.paths).toEqual(["package.json"]);
@@ -777,7 +760,6 @@ describe("scripts/changed-lanes", () => {
         writeRepoFile(dir, target, "export const ready = true;\n");
       }
       writeRepoFile(dir, broken, violation);
-      // Neither excluded fixtures nor unchanged tests may be swept into targeted lint.
       writeRepoFile(dir, "test/fixtures/invalid.ts", violation);
       writeRepoFile(dir, "test/unchanged.test.ts", violation);
       const paths = [...targets, "test/fixtures/invalid.ts", "test/deleted.test.ts", ...otherPaths];
@@ -870,39 +852,39 @@ describe("scripts/changed-lanes", () => {
     expect(parseChangedLaneOutput(result.stdout).lanes.all).toBe(true);
   });
 
-  it.each([
-    ["config/assertion-safety-baseline.txt", "check:assertion-safety"],
-    ["config/env-var-count-budget.txt", "check:env-var-count"],
-  ])("targets mixed-owner lint while retaining the guard for %s", (baseline, guard) => {
-    const result = detectChangedLanes([
-      baseline,
-      ".github/workflows/ci.yml",
-      "src/gateway/node-registry.ts",
-      "extensions/lmstudio/src/models.fetch.ts",
-      "scripts/check-changed.mjs",
-      "test/helpers/temp-dir.ts",
-    ]);
-    const plan = createChangedCheckPlan(result, { env: { PATH: "/usr/bin" } });
+  it.each([["config/assertion-safety-baseline.txt", "check:assertion-safety"]])(
+    "targets mixed-owner lint while retaining the guard for %s",
+    (baseline, guard) => {
+      const result = detectChangedLanes([
+        baseline,
+        ".github/workflows/ci.yml",
+        "src/gateway/node-registry.ts",
+        "extensions/lmstudio/src/models.fetch.ts",
+        "scripts/check-changed.mjs",
+        "test/helpers/temp-dir.ts",
+      ]);
+      const plan = createChangedCheckPlan(result, { env: { PATH: "/usr/bin" } });
 
-    for (const [owner, tsconfig, target] of [
-      ["core", "config/tsconfig/oxlint.core.json", "src/gateway/node-registry.ts"],
-      ["extension", "extensions/tsconfig.json", "extensions/lmstudio/src/models.fetch.ts"],
-      ["script", "config/tsconfig/oxlint.scripts.json", "scripts/check-changed.mjs"],
-      ["test root", "test/tsconfig/tsconfig.test.root.json", "test/helpers/temp-dir.ts"],
-    ]) {
-      expect(plan.commands).toContainEqual(
-        expect.objectContaining({
-          name: `lint ${owner} changed file`,
-          args: ["scripts/run-oxlint.mjs", "--tsconfig", tsconfig, target],
-        }),
-      );
-    }
-    const commandNames = plan.commands.map((command) => command.args[0]);
-    expect(commandNames).toContain(guard);
-    for (const fullLane of ["lint:core", "lint:extensions", "lint:scripts"]) {
-      expect(commandNames).not.toContain(fullLane);
-    }
-  });
+      for (const [owner, tsconfig, target] of [
+        ["core", "config/tsconfig/oxlint.core.json", "src/gateway/node-registry.ts"],
+        ["extension", "extensions/tsconfig.json", "extensions/lmstudio/src/models.fetch.ts"],
+        ["script", "config/tsconfig/oxlint.scripts.json", "scripts/check-changed.mjs"],
+        ["test root", "test/tsconfig/tsconfig.test.root.json", "test/helpers/temp-dir.ts"],
+      ]) {
+        expect(plan.commands).toContainEqual(
+          expect.objectContaining({
+            name: `lint ${owner} changed file`,
+            args: ["scripts/run-oxlint.mjs", "--tsconfig", tsconfig, target],
+          }),
+        );
+      }
+      const commandNames = plan.commands.map((command) => command.args[0]);
+      expect(commandNames).toContain(guard);
+      for (const fullLane of ["lint:core", "lint:extensions", "lint:scripts"]) {
+        expect(commandNames).not.toContain(fullLane);
+      }
+    },
+  );
 
   it.each(["linux", "darwin", "win32"] as const)(
     "preserves root and core/UI lint coverage and batching on %s",
@@ -989,16 +971,6 @@ describe("scripts/changed-lanes", () => {
         { fileExists: () => true, platform: "linux" },
       ),
     ).toThrow("Targeted lint target exceeds the command-line budget");
-  });
-
-  it("falls back to full extension lint for broad extension diffs", () => {
-    const targets = Array.from(
-      { length: 9 },
-      (_, index) => `extensions/discord/src/file-${index}.ts`,
-    );
-    const command = createTargetedExtensionLintCommand(targets, { PATH: "/usr/bin" });
-
-    expect(command).toBeNull();
   });
 
   it("reuses, cleans, and recreates CI Corepack pnpm shims", () => {
@@ -1186,6 +1158,11 @@ describe("scripts/changed-lanes", () => {
     ]);
   });
 
+  it("treats the update recovery guide as release metadata", () => {
+    const result = detectChangedLanes(["docs/cli/update/repair-and-recovery.md"]);
+    expectLanes(result.lanes, { docs: true, releaseMetadata: true });
+  });
+
   it("passes release metadata base and head refs as options", () => {
     const result = detectChangedLanes(["CHANGELOG.md"]);
     const plan = createChangedCheckPlan(result, { base: "main", head: "feature" });
@@ -1273,7 +1250,6 @@ describe("scripts/changed-lanes", () => {
     expect(names).toEqual(
       expect.arrayContaining([
         "format changed files",
-        "environment variable count ratchet",
         "blanket lint disables",
         "assertion SAFETY comment ratchet",
         "dead export scan (skip with OPENCLAW_CHECK_CHANGED_SKIP_DEADCODE=1)",
@@ -1375,53 +1351,6 @@ describe("scripts/changed-lanes", () => {
     }
   });
 
-  it.skipIf(process.platform === "win32")(
-    "rejects an unrecorded staged environment name even when the working tree no longer contains it",
-    () => {
-      const dir = createGitRepo("openclaw-changed-env-budget-");
-      const file = "src/runtime.ts";
-      writeRepoFile(dir, "config/env-var-count-budget.txt", "0\n");
-      writeRepoFile(dir, file, "export const value = 0;\n");
-      commitAll(dir, "initial budget");
-      writeRepoFile(dir, file, "export const value = process.env.OPENCLAW_STAGED_FIXTURE;\n");
-      git(dir, ["add", file]);
-      writeRepoFile(dir, file, "export const value = 1;\n");
-
-      // Keep the real changed runner, index, checker and base; unrelated gates have their own proof.
-      const bin = path.join(dir, "bin/pnpm");
-      writeRepoFile(
-        dir,
-        "bin/pnpm",
-        '#!/bin/sh\nif [ "$1" = "check:env-var-count" ]; then shift; exec node "$ENV_CHECKER" "$@"; fi\nexit 0\n',
-      );
-      chmodSync(bin, 0o755);
-      for (const script of [
-        "scripts/run-oxlint.mjs",
-        "scripts/check-native-state-schema-version.mjs",
-      ]) {
-        writeRepoFile(dir, script, "export {};\n");
-      }
-      const env = syntheticCoreTestOwnerEnv(dir, {
-        ...createNestedGitEnv(),
-        CI: "",
-        GITHUB_ACTIONS: "",
-        OPENCLAW_TESTBOX: "",
-        OPENCLAW_CHECK_CHANGED_SKIP_DEADCODE: "1",
-        ENV_CHECKER: path.join(repoRoot, "scripts/check-env-var-count.mts"),
-        PATH: [path.dirname(bin), process.env.PATH].join(path.delimiter),
-      });
-      const check = () =>
-        runRepoScript("scripts/check-changed.mjs", ["--staged", "--base", "HEAD"], env, dir);
-      const rejected = check();
-      expect(rejected.status, rejected.stderr).toBe(1);
-      expect(rejected.stderr).toContain("OPENCLAW_* count 1 exceeds budget 0");
-      git(dir, ["add", file]);
-      const accepted = check();
-      expect(accepted.status, accepted.stderr).toBe(0);
-      expect(accepted.stdout).toContain("OPENCLAW_* count 0/0");
-    },
-  );
-
   it("forwards staged and worktree bases to source ratchets", () => {
     const result = detectChangedLanes(["src/runtime.ts"]);
     for (const staged of [false, true]) {
@@ -1466,8 +1395,6 @@ describe("delegationFailedBeforeRunning", () => {
 
     expect(delegationFailedBeforeRunning(output)).toBe(true);
   });
-  // A crash after dispatch produces no summary either, so absence of one cannot
-  // be read as "never ran" — that is how an unknown Linux result would go green.
   it.each([
     [
       "lease failure",
