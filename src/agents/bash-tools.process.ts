@@ -12,11 +12,7 @@ import { getDiagnosticSessionState } from "../logging/diagnostic-session-state.j
 import type { ManagedRunStdin } from "../process/supervisor/types.js";
 import type { SessionControllerWatchdogAttempt } from "../sessions/session-controller.watchdog.types.js";
 import { createDeferredCore } from "../shared/deferred.js";
-import {
-  cancelBackgroundExecSession,
-  isConfirmedRequestedStop,
-  isExecExitWakeQueueFull,
-} from "./bash-process-control.js";
+import { cancelBackgroundExecSession, isConfirmedRequestedStop } from "./bash-process-control.js";
 import { missingProcessMessage } from "./bash-process-id.js";
 import {
   acknowledgeNotifyOnExitFrom,
@@ -36,7 +32,6 @@ import {
 import { createProcessToolScope } from "./bash-process-scope.js";
 import { describeProcessTool } from "./bash-tools.descriptions.js";
 import {
-  EXEC_BUSY_WAKE_FOLLOW_UP,
   EXEC_MANUAL_COLLECTION_FOLLOW_UP,
   renderExecDroppedOutputNote,
   appendExecTimeoutRetryGuidance,
@@ -558,15 +553,11 @@ export function createProcessTool(
             !defaults?.scopeKey || scopedSession.scopeKey === defaults.scopeKey;
           const exitWake =
             hasNewOutput || !wakesThisSession ? undefined : describeExitWake(scopedSession);
-          const repeated = poll && poll.emptyPolls >= 2;
-          const count = repeated ? ` Nothing new in ${poll.emptyPolls} polls in a row.` : "";
           const exitWakeHint = !exitWake
             ? ""
-            : isExecExitWakeQueueFull(scopedSession)
-              ? `${count} ${EXEC_BUSY_WAKE_FOLLOW_UP}`
-              : repeated
-                ? `${count} ${exitWake} now instead of polling; further polls of this command return nothing new until it prints or exits.`
-                : ` ${exitWake} instead of polling.`;
+            : poll && poll.emptyPolls >= 2
+              ? ` Nothing new in ${poll.emptyPolls} polls in a row. ${exitWake} now instead of polling; further polls of this command return nothing new until it prints or exits.`
+              : ` ${exitWake} instead of polling.`;
           const text =
             aggregateOutputNote +
             retainedOutputNote +
@@ -698,8 +689,10 @@ export function createProcessTool(
               (warnings.length ? `\nWarnings:\n- ${warnings.join("\n- ")}` : "");
             return runningSessionResult(scopedSession, text);
           }
-          let payload = inputAction === "submit" ? "\r" : (params.data ?? "");
-          if (inputAction === "paste") {
+          let payload = params.data ?? "";
+          if (inputAction === "submit") {
+            payload = stdin.terminalName === undefined ? "\n" : "\r";
+          } else if (inputAction === "paste") {
             const text = params.text ?? "";
             const bracketed =
               params.bracketed ??
@@ -720,7 +713,7 @@ export function createProcessTool(
             inputAction === "paste"
               ? `Pasted ${params.text?.length ?? 0} chars to session ${sessionId}.`
               : inputAction === "submit"
-                ? `Submitted session ${sessionId} (sent CR).`
+                ? `Submitted session ${sessionId} (sent ${payload === "\r" ? "CR" : "LF"}).`
                 : `Wrote ${Buffer.byteLength(params.data ?? "", "utf8")} bytes to session ${sessionId}${
                     params.eof ? " (stdin closed)" : ""
                   }.`;
